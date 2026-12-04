@@ -544,6 +544,7 @@ export default function App() {
   const [activeCategoryId, setActiveCategoryId] = useState('RAPOR');
   const [schoolProfile, setSchoolProfile] = useState(DEFAULT_SCHOOL_PROFILE);
   const [classes, setClasses] = useState(DEFAULT_CLASSES);
+  const [masterStudents, setMasterStudents] = useState([]); // [{ nis, nisn, nama, jk, kelas, tingkat }]
   const [subjects, setSubjects] = useState(DEFAULT_SUBJECTS);
   const [teacherMappings, setTeacherMappings] = useState([]); // [{ id, teacherAccountId, teacherName, teacherNip, subjectCode, className }]
   const [kktpMap, setKktpMap] = useState(() => buildDefaultKKTP());
@@ -634,6 +635,7 @@ export default function App() {
           }
           if (pid === activePeriodId) {
             if (d.classes) setClasses(d.classes);
+            if (d.masterStudents) setMasterStudents(d.masterStudents);
             if (d.subjects) setSubjects(d.subjects);
             if (d.teacherMappings) setTeacherMappings(d.teacherMappings);
             if (d.kktpMap) setKktpMap(d.kktpMap);
@@ -712,6 +714,7 @@ export default function App() {
   const persistPeriodData = async (nextData = {}) => {
     const updatedCategories = nextData.assessmentCategories ?? assessmentCategories;
     const updatedClasses = nextData.classes ?? classes;
+    const updatedMasterStudents = nextData.masterStudents ?? masterStudents;
     const updatedSubjects = nextData.subjects ?? subjects;
     const updatedTeacherMappings = nextData.teacherMappings ?? teacherMappings;
     const updatedKktp = nextData.kktpMap ?? kktpMap;
@@ -720,6 +723,7 @@ export default function App() {
 
     if (nextData.assessmentCategories) setAssessmentCategories(updatedCategories);
     if (nextData.classes) setClasses(updatedClasses);
+    if (nextData.masterStudents) setMasterStudents(updatedMasterStudents);
     if (nextData.subjects) setSubjects(updatedSubjects);
     if (nextData.teacherMappings) setTeacherMappings(updatedTeacherMappings);
     if (nextData.kktpMap) setKktpMap(updatedKktp);
@@ -738,6 +742,7 @@ export default function App() {
         {
           assessmentCategories: updatedCategories,
           classes: updatedClasses,
+          masterStudents: updatedMasterStudents,
           subjects: updatedSubjects,
           teacherMappings: updatedTeacherMappings,
           kktpMap: updatedKktp,
@@ -798,11 +803,65 @@ export default function App() {
     persistPeriodData({ studentsByCategory: nextBucket });
   };
 
+  // Sinkronkan Master Data Siswa ke satu atau seluruh kategori penilaian (tanpa menimpa nilai yang sudah diinput)
+  const handleSyncMasterStudentsToCategories = (
+    targetCategoryIds = null,
+    customMasterList = null
+  ) => {
+    const sourceMaster = customMasterList || masterStudents;
+    if (sourceMaster.length === 0) {
+      showToast('Master Data Siswa masih kosong.', 'error');
+      return;
+    }
+    const catsToSync =
+      targetCategoryIds && targetCategoryIds.length > 0
+        ? targetCategoryIds
+        : assessmentCategories.filter((c) => c.aktif !== false).map((c) => c.id);
+
+    const currentBucket = { ...(studentsByPeriod[activePeriodId] || {}) };
+    const classLookup = new Map(classes.map((c) => [c.namaKelas.toUpperCase(), c]));
+
+    catsToSync.forEach((catId) => {
+      const existingList = currentBucket[catId] || [];
+      const existingByNis = new Map(existingList.map((s) => [String(s.nis), s]));
+
+      const merged = sourceMaster.map((m) => {
+        const prev = existingByNis.get(String(m.nis));
+        const clsObj = classLookup.get((m.kelas || '').toUpperCase());
+        const defaultScores = {};
+        activeSubjects.forEach((subj) => {
+          defaultScores[subj.kodeMapel] = prev?.nilai?.[subj.kodeMapel] ?? 0;
+        });
+
+        return {
+          nis: String(m.nis),
+          nisn: m.nisn || '',
+          nama: m.nama,
+          jk: m.jk || 'L',
+          kelas: (m.kelas || '').toUpperCase(),
+          tingkat: clsObj?.tingkat || m.tingkat || '7',
+          nilai: prev ? { ...defaultScores, ...prev.nilai } : defaultScores,
+        };
+      });
+
+      currentBucket[catId] = merged;
+    });
+
+    persistPeriodData({
+      masterStudents: sourceMaster,
+      studentsByCategory: currentBucket,
+    });
+    showToast(
+      `Data ${sourceMaster.length} siswa disinkronkan ke ${catsToSync.length} kategori penilaian.`
+    );
+  };
+
   // Reset / Kosongkan data lama di Firestore jika sebelumnya pernah terisi data dummy
   const handleResetAllDummyData = async () => {
     const emptyCategories = { RAPOR: [], PTS: [], PSAS: [], PSAT: [], TRYOUT: [] };
     setSchoolProfile(DEFAULT_SCHOOL_PROFILE);
     setClasses([]);
+    setMasterStudents([]);
     setSubjects(DEFAULT_SUBJECTS);
     setTeacherMappings([]);
     setKktpMap(buildDefaultKKTP());
@@ -830,6 +889,7 @@ export default function App() {
           {
             assessmentCategories: DEFAULT_ASSESSMENT_CATEGORIES,
             classes: [],
+            masterStudents: [],
             subjects: DEFAULT_SUBJECTS,
             teacherMappings: [],
             kktpMap: buildDefaultKKTP(),
@@ -887,9 +947,10 @@ export default function App() {
             { id: 'identitas', label: '1. Identitas & Kop Sekolah' },
             { id: 'akademik', label: '2. Akademik & Multi-Penilaian' },
             { id: 'kelas', label: '3. Kelas & Mapping Wali' },
-            { id: 'mapel', label: '4. Data 12 Mata Pelajaran' },
-            { id: 'kktp', label: '5. Data KKTP & Target' },
-            { id: 'akun', label: '6. Data Akun & Password' },
+            { id: 'siswa', label: '4. Data Master Siswa' },
+            { id: 'mapel', label: '5. Mapel & Mapping Guru' },
+            { id: 'kktp', label: '6. Data KKTP & Target' },
+            { id: 'akun', label: '7. Data Akun & Password' },
           ],
         });
         inputItems.push({
@@ -1792,6 +1853,9 @@ export default function App() {
               activeCategoryId={activeCategoryObj.id}
               setActiveCategoryId={setActiveCategoryId}
               classes={classes}
+              masterStudents={masterStudents}
+              studentsByCategory={studentsByPeriod[activePeriodId] || {}}
+              onSyncMasterStudents={handleSyncMasterStudentsToCategories}
               subjects={subjects}
               teacherMappings={teacherMappings}
               kktpMap={kktpMap}
@@ -1811,6 +1875,8 @@ export default function App() {
               activePeriod={activePeriodObj}
               activeCategory={activeCategoryObj}
               classes={classes}
+              masterStudents={masterStudents}
+              onSyncMasterStudents={handleSyncMasterStudentsToCategories}
               subjects={activeSubjects}
               kktpMap={kktpMap}
               students={currentStudents}
@@ -2689,6 +2755,9 @@ function AdministratorView({
   activeCategoryId,
   setActiveCategoryId,
   classes,
+  masterStudents = [],
+  studentsByCategory = {},
+  onSyncMasterStudents,
   subjects,
   teacherMappings,
   kktpMap,
@@ -2735,6 +2804,25 @@ function AdministratorView({
   const [editClassForm, setEditClassForm] = useState({ tingkat: '7', namaKelas: '', waliKelasAccountId: '' });
   const [editingMappingId, setEditingMappingId] = useState(null);
   const [editMappingForm, setEditMappingForm] = useState({ teacherAccountId: '', subjectCode: '', className: '' });
+  const [newMasterStudent, setNewMasterStudent] = useState({
+    nis: '',
+    nisn: '',
+    nama: '',
+    jk: 'L',
+    kelas: classes[0]?.namaKelas || '7A',
+  });
+  const [editingMasterNis, setEditingMasterNis] = useState(null);
+  const [editMasterForm, setEditMasterForm] = useState({
+    nis: '',
+    nisn: '',
+    nama: '',
+    jk: 'L',
+    kelas: '7A',
+  });
+  const [masterClassFilter, setMasterClassFilter] = useState('ALL');
+  const [masterSearchQuery, setMasterSearchQuery] = useState('');
+  const [showMasterPasteBox, setShowMasterPasteBox] = useState(false);
+  const [masterPasteText, setMasterPasteText] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
 
   const guruAccounts = useMemo(
@@ -2756,10 +2844,196 @@ function AdministratorView({
     { id: 'identitas', label: '1. Identitas & Kop Sekolah' },
     { id: 'akademik', label: '2. Akademik & Multi-Penilaian' },
     { id: 'kelas', label: '3. Data Kelas & Wali Kelas' },
-    { id: 'mapel', label: '4. Mapel & Mapping Guru-Kelas' },
-    { id: 'kktp', label: '5. Data KKTP & Target' },
-    { id: 'akun', label: '6. Data Akun & Password' },
+    { id: 'siswa', label: '4. Data Master Siswa' },
+    { id: 'mapel', label: '5. Mapel & Mapping Guru-Kelas' },
+    { id: 'kktp', label: '6. Data KKTP & Target' },
+    { id: 'akun', label: '7. Data Akun & Password' },
   ];
+
+  const filteredMasterStudents = useMemo(() => {
+    return masterStudents
+      .filter((s) => masterClassFilter === 'ALL' || s.kelas === masterClassFilter)
+      .filter((s) => {
+        const q = masterSearchQuery.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          s.nama.toLowerCase().includes(q) ||
+          String(s.nis).toLowerCase().includes(q) ||
+          String(s.nisn || '').toLowerCase().includes(q)
+        );
+      });
+  }, [masterStudents, masterClassFilter, masterSearchQuery]);
+
+  const handleAddMasterStudent = (e) => {
+    e.preventDefault();
+    const cleanNis = newMasterStudent.nis.trim();
+    const cleanNama = newMasterStudent.nama.trim();
+    if (!cleanNis || !cleanNama) {
+      showToast('NIS dan Nama Lengkap Siswa wajib diisi.', 'error');
+      return;
+    }
+    if (masterStudents.some((s) => String(s.nis) === cleanNis)) {
+      showToast(`NIS ${cleanNis} sudah terdaftar pada Master Data Siswa.`, 'error');
+      return;
+    }
+    const clsObj = classes.find((c) => c.namaKelas === newMasterStudent.kelas);
+    const created = {
+      nis: cleanNis,
+      nisn: newMasterStudent.nisn.trim(),
+      nama: cleanNama,
+      jk: newMasterStudent.jk,
+      kelas: (newMasterStudent.kelas || '7A').toUpperCase(),
+      tingkat: clsObj?.tingkat || String(newMasterStudent.kelas || '7').replace(/\D/g, '') || '7',
+    };
+    const nextList = [...masterStudents, created];
+    onSavePeriodData({ masterStudents: nextList });
+    setNewMasterStudent((prev) => ({ ...prev, nis: '', nisn: '', nama: '' }));
+    showToast(`Siswa ${created.nama} ditambahkan ke Master Data.`);
+  };
+
+  const handleStartEditMasterStudent = (st) => {
+    setEditingMasterNis(st.nis);
+    setEditMasterForm({
+      nis: st.nis,
+      nisn: st.nisn || '',
+      nama: st.nama,
+      jk: st.jk || 'L',
+      kelas: st.kelas,
+    });
+  };
+
+  const handleSaveEditMasterStudent = (oldNis) => {
+    const cleanNis = editMasterForm.nis.trim();
+    const cleanNama = editMasterForm.nama.trim();
+    if (!cleanNis || !cleanNama) {
+      showToast('NIS dan Nama Siswa wajib diisi.', 'error');
+      return;
+    }
+    if (cleanNis !== oldNis && masterStudents.some((s) => String(s.nis) === cleanNis)) {
+      showToast(`NIS ${cleanNis} sudah dipakai siswa lain.`, 'error');
+      return;
+    }
+    const clsObj = classes.find((c) => c.namaKelas === editMasterForm.kelas);
+    const nextMaster = masterStudents.map((st) =>
+      st.nis === oldNis
+        ? {
+            ...st,
+            nis: cleanNis,
+            nisn: editMasterForm.nisn.trim(),
+            nama: cleanNama,
+            jk: editMasterForm.jk,
+            kelas: editMasterForm.kelas.toUpperCase(),
+            tingkat: clsObj?.tingkat || st.tingkat || '7',
+          }
+        : st
+    );
+
+    // Ikut perbarui biodata siswa di seluruh kategori penilaian yang sudah ada
+    const nextBucket = { ...studentsByCategory };
+    Object.keys(nextBucket).forEach((catId) => {
+      nextBucket[catId] = (nextBucket[catId] || []).map((st) =>
+        st.nis === oldNis
+          ? {
+              ...st,
+              nis: cleanNis,
+              nisn: editMasterForm.nisn.trim(),
+              nama: cleanNama,
+              jk: editMasterForm.jk,
+              kelas: editMasterForm.kelas.toUpperCase(),
+              tingkat: clsObj?.tingkat || st.tingkat || '7',
+            }
+          : st
+      );
+    });
+
+    onSavePeriodData({
+      masterStudents: nextMaster,
+      studentsByCategory: nextBucket,
+    });
+    setEditingMasterNis(null);
+    showToast(`Data siswa ${cleanNama} berhasil diperbarui.`);
+  };
+
+  const handleDeleteMasterStudent = (nis) => {
+    const nextMaster = masterStudents.filter((s) => s.nis !== nis);
+    onSavePeriodData({ masterStudents: nextMaster });
+    showToast('Siswa dihapus dari Master Data.');
+  };
+
+  const handleDownloadMasterStudentTemplate = () => {
+    const headers = ['NIS', 'NISN', 'NAMA', 'JK', 'KELAS'];
+    const sample = ['2026001', '0091234567', 'Ahmad Fauzi', 'L', classes[0]?.namaKelas || '7A'];
+    const csv = [headers.join(','), sample.join(',')].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Template_Master_Siswa_${activePeriodId}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Template CSV Master Data Siswa berhasil diunduh.');
+  };
+
+  const handleImportMasterStudentText = (rawText) => {
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length < 2) {
+      showToast('File/teks minimal berisi 1 baris header dan 1 baris data siswa.', 'error');
+      return;
+    }
+    const delimiter = lines[0].includes('\t') ? '\t' : lines[0].includes(';') ? ';' : ',';
+    const headers = lines[0].split(delimiter).map((h) => h.trim().toUpperCase());
+    const nisIdx = headers.findIndex((h) => h === 'NIS');
+    const nisnIdx = headers.findIndex((h) => h === 'NISN');
+    const namaIdx = headers.findIndex((h) => h === 'NAMA' || h === 'NAMA SISWA' || h === 'NAMA MURID');
+    const jkIdx = headers.findIndex((h) => h === 'JK' || h === 'L/P');
+    const kelasIdx = headers.findIndex((h) => h === 'KELAS');
+
+    if (nisIdx === -1 || namaIdx === -1) {
+      showToast('Header CSV wajib memuat kolom NIS dan NAMA.', 'error');
+      return;
+    }
+
+    const mergedMap = new Map(masterStudents.map((s) => [String(s.nis), s]));
+    let count = 0;
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(delimiter).map((c) => c.trim());
+      const nis = cols[nisIdx];
+      const nama = cols[namaIdx];
+      if (!nis || !nama) continue;
+      const kelasVal =
+        (kelasIdx !== -1 && cols[kelasIdx]) ||
+        (masterClassFilter !== 'ALL' ? masterClassFilter : classes[0]?.namaKelas || '7A');
+      const clsObj = classes.find((c) => c.namaKelas.toUpperCase() === kelasVal.toUpperCase());
+
+      mergedMap.set(String(nis), {
+        nis: String(nis),
+        nisn: nisnIdx !== -1 ? cols[nisnIdx] || '' : '',
+        nama,
+        jk: jkIdx !== -1 && cols[jkIdx]?.toUpperCase().startsWith('P') ? 'P' : 'L',
+        kelas: kelasVal.toUpperCase(),
+        tingkat: clsObj?.tingkat || String(kelasVal).replace(/\D/g, '') || '7',
+      });
+      count += 1;
+    }
+
+    const nextMaster = Array.from(mergedMap.values());
+    onSavePeriodData({ masterStudents: nextMaster });
+    setMasterPasteText('');
+    setShowMasterPasteBox(false);
+    showToast(`Berhasil mengimpor ${count} siswa ke Master Data Siswa.`);
+  };
+
+  const handleMasterCsvUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => handleImportMasterStudentText(String(evt.target?.result || ''));
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   const handleSaveIdentity = (e) => {
     e.preventDefault();
@@ -3650,20 +3924,15 @@ function AdministratorView({
                     <th className="py-3 px-4 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 text-xs">
                   {assessmentCategories.map((cat) => {
-                    const isActiveCat = cat.id === activeCategoryId;
-                    const isEnabled = cat.aktif !== false;
                     const isEditing = editingCategoryId === cat.id;
                     return (
-                      <tr
-                        key={cat.id}
-                        className={isActiveCat ? 'bg-indigo-50/40' : 'hover:bg-slate-50'}
-                      >
-                        <td className="py-3 px-4 font-mono font-extrabold text-indigo-700">
+                      <tr key={cat.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 font-mono font-bold text-indigo-700">
                           {cat.kode}
                         </td>
-                        <td className="py-3 px-4 font-bold text-slate-900">
+                        <td className="py-2.5 px-4 font-bold text-slate-900">
                           {isEditing ? (
                             <input
                               type="text"
@@ -3671,75 +3940,62 @@ function AdministratorView({
                               onChange={(e) =>
                                 setEditCategoryForm({ ...editCategoryForm, nama: e.target.value })
                               }
-                              className="w-full px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-lg font-bold"
+                              className="w-full px-2.5 py-1 border border-slate-300 rounded font-bold"
                             />
                           ) : (
-                            <>
-                              {cat.nama}{' '}
-                              {isActiveCat && (
-                                <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
-                                  Sedang Dipilih
-                                </span>
-                              )}
-                            </>
+                            cat.nama
                           )}
                         </td>
-                        <td className="py-3 px-4 text-xs text-slate-500">
+                        <td className="py-2.5 px-4 text-slate-600">
                           {isEditing ? (
                             <input
                               type="text"
                               value={editCategoryForm.deskripsi}
                               onChange={(e) =>
-                                setEditCategoryForm({ ...editCategoryForm, deskripsi: e.target.value })
+                                setEditCategoryForm({
+                                  ...editCategoryForm,
+                                  deskripsi: e.target.value,
+                                })
                               }
-                              className="w-full px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-lg"
+                              className="w-full px-2.5 py-1 border border-slate-300 rounded"
                             />
                           ) : (
                             cat.deskripsi || '-'
                           )}
                         </td>
-                        <td className="py-3 px-4 text-center">
+                        <td className="py-2.5 px-4 text-center">
                           <button
                             type="button"
                             onClick={() => handleToggleCategoryActive(cat.id)}
-                            className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                              isEnabled
+                            className={`px-2.5 py-1 rounded-full font-bold ${
+                              cat.aktif !== false
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : 'bg-slate-200 text-slate-600'
                             }`}
                           >
-                            {isEnabled ? 'Aktif' : 'Nonaktif'}
+                            {cat.aktif !== false ? 'Aktif' : 'Nonaktif'}
                           </button>
                         </td>
-                        <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                        <td className="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
                           {isEditing ? (
                             <>
                               <button
                                 type="button"
                                 onClick={() => handleSaveEditCategory(cat.id)}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
                               >
                                 Simpan
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditingCategoryId(null)}
-                                className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 text-xs font-bold"
+                                className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold"
                               >
                                 Batal
                               </button>
                             </>
                           ) : (
                             <>
-                              {isEnabled && !isActiveCat && (
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveCategoryId(cat.id)}
-                                  className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100"
-                                >
-                                  Gunakan
-                                </button>
-                              )}
                               <button
                                 type="button"
                                 onClick={() => handleStartEditCategory(cat)}
@@ -3777,8 +4033,8 @@ function AdministratorView({
               Data Rombongan Belajar (Kelas) & Mapping Wali Kelas
             </h3>
             <p className="text-xs text-slate-500">
-              Daftarkan kelas aktif beserta Wali Kelas yang diambil otomatis dari akun pengguna role{' '}
-              <strong>Wali Kelas</strong>.
+              Tambahkan kelas aktif dan pilih Wali Kelas langsung dari{' '}
+              <strong>Data Akun (role Wali Kelas)</strong> agar nama dan NIP konsisten.
             </p>
           </div>
 
@@ -3788,7 +4044,7 @@ function AdministratorView({
               <select
                 value={newClass.tingkat}
                 onChange={(e) => setNewClass({ ...newClass, tingkat: e.target.value })}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-lg"
               >
                 <option value="7">Tingkat 7 / X</option>
                 <option value="8">Tingkat 8 / XI</option>
@@ -3796,27 +4052,25 @@ function AdministratorView({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">Nama Kelas</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">Nama Kelas *</label>
               <input
                 type="text"
-                placeholder="Contoh: 7A"
+                placeholder="Misal: 7A, 8B, 9C"
                 value={newClass.namaKelas}
                 onChange={(e) =>
                   setNewClass({ ...newClass, namaKelas: e.target.value.toUpperCase() })
                 }
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg uppercase"
+                className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-lg uppercase"
               />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                Pilih Wali Kelas (Data Akun)
+                Wali Kelas (dari Data Akun)
               </label>
               <select
                 value={newClass.waliKelasAccountId}
-                onChange={(e) =>
-                  setNewClass({ ...newClass, waliKelasAccountId: e.target.value })
-                }
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                onChange={(e) => setNewClass({ ...newClass, waliKelasAccountId: e.target.value })}
+                className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-lg"
               >
                 <option value="">-- Pilih Akun Wali Kelas --</option>
                 {waliKelasAccounts.map((acc) => (
@@ -3830,7 +4084,7 @@ function AdministratorView({
               <button
                 type="button"
                 onClick={handleAddClass}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
               >
                 <Plus className="w-4 h-4" />
                 <span>Tambah Kelas</span>
@@ -3844,7 +4098,7 @@ function AdministratorView({
                 <tr>
                   <th className="py-3 px-4">Tingkat</th>
                   <th className="py-3 px-4">Nama Kelas</th>
-                  <th className="py-3 px-4">Wali Kelas (Dropdown Akun)</th>
+                  <th className="py-3 px-4">Wali Kelas (Akun Terpetakan)</th>
                   <th className="py-3 px-4">NIP Wali Kelas</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
@@ -3853,7 +4107,7 @@ function AdministratorView({
                 {classes.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-6 text-center text-slate-500">
-                      Belum ada rombongan belajar. Tambahkan kelas baru pada form di atas.
+                      Belum ada data kelas terdaftar untuk periode ini.
                     </td>
                   </tr>
                 ) : (
@@ -3861,12 +4115,14 @@ function AdministratorView({
                     const isEditing = editingClassId === cls.id;
                     return (
                       <tr key={cls.id} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-4 font-bold text-slate-700">
+                        <td className="py-2.5 px-4 font-semibold">
                           {isEditing ? (
                             <select
                               value={editClassForm.tingkat}
-                              onChange={(e) => setEditClassForm({ ...editClassForm, tingkat: e.target.value })}
-                              className="px-2 py-1 bg-white border border-slate-300 rounded-lg font-bold"
+                              onChange={(e) =>
+                                setEditClassForm({ ...editClassForm, tingkat: e.target.value })
+                              }
+                              className="px-2 py-1 bg-white border border-slate-300 rounded font-bold"
                             >
                               <option value="7">Tingkat 7 / X</option>
                               <option value="8">Tingkat 8 / XI</option>
@@ -3882,9 +4138,12 @@ function AdministratorView({
                               type="text"
                               value={editClassForm.namaKelas}
                               onChange={(e) =>
-                                setEditClassForm({ ...editClassForm, namaKelas: e.target.value.toUpperCase() })
+                                setEditClassForm({
+                                  ...editClassForm,
+                                  namaKelas: e.target.value.toUpperCase(),
+                                })
                               }
-                              className="w-24 px-2 py-1 bg-white border border-slate-300 rounded-lg uppercase font-extrabold"
+                              className="w-24 px-2 py-1 border border-slate-300 rounded font-bold uppercase"
                             />
                           ) : (
                             cls.namaKelas
@@ -3895,11 +4154,14 @@ function AdministratorView({
                             <select
                               value={editClassForm.waliKelasAccountId}
                               onChange={(e) =>
-                                setEditClassForm({ ...editClassForm, waliKelasAccountId: e.target.value })
+                                setEditClassForm({
+                                  ...editClassForm,
+                                  waliKelasAccountId: e.target.value,
+                                })
                               }
-                              className="w-full max-w-xs px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-semibold"
+                              className="px-2.5 py-1 bg-white border border-slate-300 rounded font-bold"
                             >
-                              <option value="">-- Belum Dipetakan --</option>
+                              <option value="">-- Belum Dipilih --</option>
                               {waliKelasAccounts.map((acc) => (
                                 <option key={acc.id} value={acc.id}>
                                   {acc.nama}
@@ -3910,9 +4172,9 @@ function AdministratorView({
                             <select
                               value={cls.waliKelasAccountId || ''}
                               onChange={(e) => handleUpdateClassWali(cls.id, e.target.value)}
-                              className="w-full max-w-xs px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-semibold"
+                              className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800"
                             >
-                              <option value="">-- Belum Dipetakan --</option>
+                              <option value="">-- Pilih Wali Kelas --</option>
                               {waliKelasAccounts.map((acc) => (
                                 <option key={acc.id} value={acc.id}>
                                   {acc.nama}
@@ -3930,14 +4192,14 @@ function AdministratorView({
                               <button
                                 type="button"
                                 onClick={() => handleSaveEditClass(cls.id)}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
                               >
                                 Simpan
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditingClassId(null)}
-                                className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 text-xs font-bold"
+                                className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold"
                               >
                                 Batal
                               </button>
@@ -3973,7 +4235,330 @@ function AdministratorView({
         </div>
       )}
 
-      {/* TAB 4: DATA 12 MATA PELAJARAN & MAPPING GURU-MAPEL-KELAS */}
+      {/* TAB 4: DATA MASTER SISWA (CRUD + IMPOR CSV + SINKRONISASI KE PENILAIAN) */}
+      {activeSubTab === 'siswa' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900">
+                Data Master Peserta Didik (Siswa) — Periode {activePeriodId}
+              </h3>
+              <p className="text-xs text-slate-500">
+                Kelola biodata seluruh siswa sekolah (NIS, NISN, Nama, JK, Kelas) secara terpusat
+                lalu sinkronkan ke seluruh kategori penilaian (PTS, PSAS, PSAT, Rapor).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSyncMasterStudents && onSyncMasterStudents()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Sinkronkan ke Semua Penilaian ({masterStudents.length} Siswa)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Toolbar Impor CSV & Paste Excel */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadMasterStudentTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-bold"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Template CSV Siswa</span>
+              </button>
+
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload CSV Siswa</span>
+                <input type="file" accept=".csv,.txt" onChange={handleMasterCsvUpload} className="hidden" />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setShowMasterPasteBox((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{showMasterPasteBox ? 'Tutup Paste Excel' : 'Paste dari Excel'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                placeholder="Cari NIS / Nama..."
+                value={masterSearchQuery}
+                onChange={(e) => setMasterSearchQuery(e.target.value)}
+                className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-xl"
+              />
+              <select
+                value={masterClassFilter}
+                onChange={(e) => setMasterClassFilter(e.target.value)}
+                className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-xl"
+              >
+                <option value="ALL">Semua Kelas ({masterStudents.length})</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.namaKelas}>
+                    Kelas {c.namaKelas}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {showMasterPasteBox && (
+            <div className="p-4 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-3">
+              <p className="text-xs font-bold text-slate-700">
+                Salin tabel dari Excel dengan kolom header: <code>NIS</code>, <code>NISN</code>,{' '}
+                <code>NAMA</code>, <code>JK</code>, <code>KELAS</code> lalu tempel di bawah:
+              </p>
+              <textarea
+                rows={4}
+                value={masterPasteText}
+                onChange={(e) => setMasterPasteText(e.target.value)}
+                placeholder="NIS	NISN	NAMA	JK	KELAS"
+                className="w-full p-3 text-xs font-mono bg-white border border-slate-300 rounded-xl"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleImportMasterStudentText(masterPasteText)}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                >
+                  Proses & Simpan Master Siswa
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Form Tambah Siswa Manual */}
+          <form
+            onSubmit={handleAddMasterStudent}
+            className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 bg-slate-50 p-4 rounded-xl border border-slate-200"
+          >
+            <input
+              type="text"
+              placeholder="NIS *"
+              value={newMasterStudent.nis}
+              onChange={(e) => setNewMasterStudent({ ...newMasterStudent, nis: e.target.value })}
+              className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="NISN"
+              value={newMasterStudent.nisn}
+              onChange={(e) => setNewMasterStudent({ ...newMasterStudent, nisn: e.target.value })}
+              className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Nama Lengkap Siswa *"
+              value={newMasterStudent.nama}
+              onChange={(e) => setNewMasterStudent({ ...newMasterStudent, nama: e.target.value })}
+              className="col-span-2 sm:col-span-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+            />
+            <select
+              value={newMasterStudent.jk}
+              onChange={(e) => setNewMasterStudent({ ...newMasterStudent, jk: e.target.value })}
+              className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+            >
+              <option value="L">Laki-laki (L)</option>
+              <option value="P">Perempuan (P)</option>
+            </select>
+            {classes.length > 0 ? (
+              <select
+                value={newMasterStudent.kelas}
+                onChange={(e) => setNewMasterStudent({ ...newMasterStudent, kelas: e.target.value })}
+                className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg font-bold"
+              >
+                {classes.map((c) => (
+                  <option key={c.id} value={c.namaKelas}>
+                    Kelas {c.namaKelas}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                placeholder="Kelas (7A)"
+                value={newMasterStudent.kelas}
+                onChange={(e) =>
+                  setNewMasterStudent({ ...newMasterStudent, kelas: e.target.value.toUpperCase() })
+                }
+                className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg uppercase"
+              />
+            )}
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Siswa</span>
+            </button>
+          </form>
+
+          {/* Tabel Data Master Siswa */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-y border-slate-200 font-bold uppercase text-slate-600">
+                <tr>
+                  <th className="py-3 px-4 w-12">No</th>
+                  <th className="py-3 px-4">NIS</th>
+                  <th className="py-3 px-4">NISN</th>
+                  <th className="py-3 px-4">Nama Lengkap Siswa</th>
+                  <th className="py-3 px-3 text-center">L/P</th>
+                  <th className="py-3 px-3 text-center">Kelas</th>
+                  <th className="py-3 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredMasterStudents.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      Belum ada data siswa pada Master Data Siswa. Tambahkan manual atau unggah CSV di atas.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredMasterStudents.map((st, idx) => {
+                    const isEditing = editingMasterNis === st.nis;
+                    return (
+                      <tr key={st.nis} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 text-slate-500">{idx + 1}</td>
+                        <td className="py-2.5 px-4 font-mono font-bold text-slate-800">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editMasterForm.nis}
+                              onChange={(e) => setEditMasterForm({ ...editMasterForm, nis: e.target.value })}
+                              className="w-24 px-2 py-1 border border-slate-300 rounded font-mono"
+                            />
+                          ) : (
+                            st.nis
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-slate-600">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editMasterForm.nisn}
+                              onChange={(e) => setEditMasterForm({ ...editMasterForm, nisn: e.target.value })}
+                              className="w-28 px-2 py-1 border border-slate-300 rounded font-mono"
+                            />
+                          ) : (
+                            st.nisn || '-'
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 font-bold text-slate-900">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editMasterForm.nama}
+                              onChange={(e) => setEditMasterForm({ ...editMasterForm, nama: e.target.value })}
+                              className="w-full px-2 py-1 border border-slate-300 rounded font-bold"
+                            />
+                          ) : (
+                            st.nama
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          {isEditing ? (
+                            <select
+                              value={editMasterForm.jk}
+                              onChange={(e) => setEditMasterForm({ ...editMasterForm, jk: e.target.value })}
+                              className="px-2 py-1 border border-slate-300 rounded"
+                            >
+                              <option value="L">L</option>
+                              <option value="P">P</option>
+                            </select>
+                          ) : (
+                            st.jk
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          {isEditing ? (
+                            classes.length > 0 ? (
+                              <select
+                                value={editMasterForm.kelas}
+                                onChange={(e) => setEditMasterForm({ ...editMasterForm, kelas: e.target.value })}
+                                className="px-2 py-1 border border-slate-300 rounded font-bold"
+                              >
+                                {classes.map((c) => (
+                                  <option key={c.id} value={c.namaKelas}>
+                                    {c.namaKelas}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                value={editMasterForm.kelas}
+                                onChange={(e) =>
+                                  setEditMasterForm({ ...editMasterForm, kelas: e.target.value.toUpperCase() })
+                                }
+                                className="w-16 px-2 py-1 border border-slate-300 rounded text-center uppercase"
+                              />
+                            )
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full font-extrabold bg-indigo-50 text-indigo-700">
+                              {st.kelas}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
+                          {isEditing ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditMasterStudent(st.nis)}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                              >
+                                Simpan
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingMasterNis(null)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 text-xs font-bold"
+                              >
+                                Batal
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditMasterStudent(st)}
+                                className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg"
+                                title="Edit Data Siswa"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMasterStudent(st.nis)}
+                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                                title="Hapus Data Siswa"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: DATA 12 MATA PELAJARAN & MAPPING GURU-MAPEL-KELAS */}
       {activeSubTab === 'mapel' && (
         <div className="space-y-6">
           {/* Bagian A: Master 12 Slot Mata Pelajaran */}
@@ -4291,7 +4876,7 @@ function AdministratorView({
         </div>
       )}
 
-      {/* TAB 5: DATA KKTP & TARGET */}
+      {/* TAB 6: DATA KKTP & TARGET */}
       {activeSubTab === 'kktp' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-5">
           <div>
@@ -4342,7 +4927,7 @@ function AdministratorView({
         </div>
       )}
 
-      {/* TAB 6: DATA AKUN & PASSWORD */}
+      {/* TAB 7: DATA AKUN & PASSWORD */}
       {activeSubTab === 'akun' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-5">
           <div>
@@ -5117,6 +5702,8 @@ function WaliKelasView({
   activePeriod,
   activeCategory,
   classes,
+  masterStudents = [],
+  onSyncMasterStudents,
   subjects,
   kktpMap,
   students,
@@ -5441,6 +6028,19 @@ function WaliKelasView({
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
+                {masterStudents.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSyncMasterStudents && onSyncMasterStudents([activeCategory.id])
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow-2xs"
+                  >
+                    <Users className="w-4 h-4" />
+                    <span>Tarik dari Master Siswa ({masterStudents.length})</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={handleDownloadCsvTemplate}
