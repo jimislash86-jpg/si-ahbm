@@ -6344,6 +6344,7 @@ function WaliKelasView({
 
   const [selectedClass, setSelectedClass] = useState(assignedClasses[0]?.namaKelas || 'ALL');
   const [selectedStudentNis, setSelectedStudentNis] = useState('');
+  const [printOrientation, setPrintOrientation] = useState('portrait');
   const [pasteCsvText, setPasteCsvText] = useState('');
   const [showImportBox, setShowImportBox] = useState(false);
   const [editingStudentNis, setEditingStudentNis] = useState(null);
@@ -6393,6 +6394,37 @@ function WaliKelasView({
     () => classes.find((c) => c.namaKelas === (activeRaporStudent?.kelas || selectedClass)),
     [classes, activeRaporStudent, selectedClass]
   );
+
+  const raporOverallComparison = useMemo(() => {
+    if (!activeRaporStudent || subjects.length === 0) {
+      return { avgKelas: 0, avgTingkat: 0 };
+    }
+    let sumKelas = 0;
+    let countKelas = 0;
+    let sumTingkat = 0;
+    let countTingkat = 0;
+
+    subjects.forEach((subj) => {
+      const stat = analytics.subjectAnalytics.find((a) => a.kodeMapel === subj.kodeMapel);
+      const kelasStat = stat?.perKelasStats?.find((k) => k.kelas === activeRaporStudent.kelas);
+      const tingkatStat = stat?.perTingkatStats?.find(
+        (t) => t.tingkat === activeRaporStudent.tingkat
+      );
+      if (kelasStat && kelasStat.jumlahSiswa > 0) {
+        sumKelas += kelasStat.rataRata;
+        countKelas += 1;
+      }
+      if (tingkatStat && tingkatStat.jumlahSiswa > 0) {
+        sumTingkat += tingkatStat.rataRata;
+        countTingkat += 1;
+      }
+    });
+
+    return {
+      avgKelas: countKelas > 0 ? Number((sumKelas / countKelas).toFixed(2)) : 0,
+      avgTingkat: countTingkat > 0 ? Number((sumTingkat / countTingkat).toFixed(2)) : 0,
+    };
+  }, [activeRaporStudent, subjects, analytics.subjectAnalytics]);
 
   const handleScoreCellChange = (nis, kodeMapel, rawVal) => {
     const val = rawVal === '' ? '' : Math.max(0, Math.min(100, Number(rawVal)));
@@ -7003,20 +7035,54 @@ function WaliKelasView({
       {/* TAB 2: CETAK RAPOR CAPAIAN BELAJAR MURID */}
       {activeSubTab === 'rapor' && (
         <div className="space-y-5">
+          <style>{`
+            @media print {
+              @page { size: A4 ${printOrientation}; margin: ${printOrientation === 'landscape' ? '10mm 12mm' : '12mm 14mm'}; }
+            }
+          `}</style>
           <div className="no-print bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <label className="text-xs font-bold text-slate-600">Pilih Murid:</label>
-              <select
-                value={activeRaporStudent?.nis || ''}
-                onChange={(e) => setSelectedStudentNis(e.target.value)}
-                className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"
-              >
-                {filteredStudents.map((st) => (
-                  <option key={st.nis} value={st.nis}>
-                    {st.nis} — {st.nama} (Kelas {st.kelas})
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-slate-600">Pilih Murid:</label>
+                <select
+                  value={activeRaporStudent?.nis || ''}
+                  onChange={(e) => setSelectedStudentNis(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"
+                >
+                  {filteredStudents.map((st) => (
+                    <option key={st.nis} value={st.nis}>
+                      {st.nis} — {st.nama} (Kelas {st.kelas})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Pilihan Orientasi Kertas Cetak: Portrait / Landscape */}
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <span className="text-[11px] font-bold text-slate-500 px-2">Orientasi:</span>
+                <button
+                  type="button"
+                  onClick={() => setPrintOrientation('portrait')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    printOrientation === 'portrait'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  Portrait
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintOrientation('landscape')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    printOrientation === 'landscape'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  Landscape
+                </button>
+              </div>
             </div>
 
             <button
@@ -7025,7 +7091,9 @@ function WaliKelasView({
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
             >
               <Printer className="w-4 h-4" />
-              <span>Cetak Rapor Capaian Murid</span>
+              <span>
+                Cetak Rapor Capaian ({printOrientation === 'landscape' ? 'Landscape' : 'Portrait'})
+              </span>
             </button>
           </div>
 
@@ -7071,60 +7139,92 @@ function WaliKelasView({
               </div>
 
               {/* Tabel Nilai Rapor */}
-              <table className="w-full text-xs border-collapse border border-slate-300">
-                <thead>
-                  <tr className="bg-slate-100 text-slate-800 font-bold">
-                    <th className="border border-slate-300 py-2 px-3 text-center w-10">No</th>
-                    <th className="border border-slate-300 py-2 px-3 text-left">Mata Pelajaran</th>
-                    <th className="border border-slate-300 py-2 px-3 text-center w-16">KKTP</th>
-                    <th className="border border-slate-300 py-2 px-3 text-center w-16">Nilai</th>
-                    <th className="border border-slate-300 py-2 px-3 text-center w-28">Keterangan</th>
-                    <th className="border border-slate-300 py-2 px-3 text-center w-20">Rank Kls</th>
-                    <th className="border border-slate-300 py-2 px-3 text-center w-20">Rank Tkt</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {subjects.map((subj, idx) => {
-                    const nilai = Number(activeRaporStudent.nilai?.[subj.kodeMapel] ?? 0);
-                    const kktp = Number(
-                      kktpMap?.[activeRaporStudent.tingkat]?.[subj.kodeMapel] ?? 75
-                    );
-                    const tuntas = nilai >= kktp;
-                    return (
-                      <tr key={subj.kodeMapel}>
-                        <td className="border border-slate-300 py-2 px-3 text-center">{idx + 1}</td>
-                        <td className="border border-slate-300 py-2 px-3 font-medium">
-                          {subj.namaMapel}
-                        </td>
-                        <td className="border border-slate-300 py-2 px-3 text-center">{kktp}</td>
-                        <td className="border border-slate-300 py-2 px-3 text-center font-bold">
-                          {nilai}
-                        </td>
-                        <td className="border border-slate-300 py-2 px-3 text-center font-semibold">
-                          {tuntas ? 'Tuntas' : 'Belum Tuntas'}
-                        </td>
-                        <td className="border border-slate-300 py-2 px-3 text-center">
-                          #{activeRaporStudent.peringkatMapelKelas?.[subj.kodeMapel]}
-                        </td>
-                        <td className="border border-slate-300 py-2 px-3 text-center">
-                          #{activeRaporStudent.peringkatMapelTingkatan?.[subj.kodeMapel]}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  <tr className="bg-slate-50 font-extrabold">
-                    <td colSpan={3} className="border border-slate-300 py-2 px-3 text-right">
-                      Rata-Rata Nilai & Ketuntasan
-                    </td>
-                    <td className="border border-slate-300 py-2 px-3 text-center text-indigo-700">
-                      {activeRaporStudent.rataRata}
-                    </td>
-                    <td colSpan={3} className="border border-slate-300 py-2 px-3 text-left">
-                      Tuntas {activeRaporStudent.jumlahTuntasMapel} dari {subjects.length} Mapel
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-800 font-bold">
+                      <th className="border border-slate-300 py-2 px-2.5 text-center w-9">No</th>
+                      <th className="border border-slate-300 py-2 px-3 text-left">Mata Pelajaran</th>
+                      <th className="border border-slate-300 py-2 px-2 text-center w-14">KKTP</th>
+                      <th className="border border-slate-300 py-2 px-2 text-center w-14">Nilai</th>
+                      <th className="border border-slate-300 py-2 px-2 text-center w-16 bg-emerald-50/70 text-emerald-900">
+                        Rata Kls
+                      </th>
+                      <th className="border border-slate-300 py-2 px-2 text-center w-16 bg-sky-50/70 text-sky-900">
+                        Rata Tkt
+                      </th>
+                      <th className="border border-slate-300 py-2 px-2.5 text-center w-24">
+                        Keterangan
+                      </th>
+                      <th className="border border-slate-300 py-2 px-2 text-center w-16">Rank Kls</th>
+                      <th className="border border-slate-300 py-2 px-2 text-center w-16">Rank Tkt</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {subjects.map((subj, idx) => {
+                      const nilai = Number(activeRaporStudent.nilai?.[subj.kodeMapel] ?? 0);
+                      const stat = analytics.subjectAnalytics.find(
+                        (a) => a.kodeMapel === subj.kodeMapel
+                      );
+                      const kelasStat = stat?.perKelasStats?.find(
+                        (k) => k.kelas === activeRaporStudent.kelas
+                      );
+                      const tingkatStat = stat?.perTingkatStats?.find(
+                        (t) => t.tingkat === activeRaporStudent.tingkat
+                      );
+                      const kktp = Number(
+                        kktpMap?.[activeRaporStudent.tingkat]?.[subj.kodeMapel] ?? 75
+                      );
+                      const tuntas = nilai >= kktp;
+                      return (
+                        <tr key={subj.kodeMapel}>
+                          <td className="border border-slate-300 py-2 px-2.5 text-center">{idx + 1}</td>
+                          <td className="border border-slate-300 py-2 px-3 font-medium">
+                            {subj.namaMapel}
+                          </td>
+                          <td className="border border-slate-300 py-2 px-2 text-center">{kktp}</td>
+                          <td className="border border-slate-300 py-2 px-2 text-center font-bold">
+                            {nilai}
+                          </td>
+                          <td className="border border-slate-300 py-2 px-2 text-center font-semibold text-emerald-800 bg-emerald-50/30">
+                            {kelasStat?.rataRata ?? '-'}
+                          </td>
+                          <td className="border border-slate-300 py-2 px-2 text-center font-semibold text-sky-800 bg-sky-50/30">
+                            {tingkatStat?.rataRata ?? '-'}
+                          </td>
+                          <td className="border border-slate-300 py-2 px-2.5 text-center font-semibold">
+                            {tuntas ? 'Tuntas' : 'Belum Tuntas'}
+                          </td>
+                          <td className="border border-slate-300 py-2 px-2 text-center">
+                            #{activeRaporStudent.peringkatMapelKelas?.[subj.kodeMapel]}
+                          </td>
+                          <td className="border border-slate-300 py-2 px-2 text-center">
+                            #{activeRaporStudent.peringkatMapelTingkatan?.[subj.kodeMapel]}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="bg-slate-100 font-extrabold">
+                      <td colSpan={3} className="border border-slate-300 py-2.5 px-3 text-right">
+                        Rata-Rata Nilai Seluruh Mata Pelajaran
+                      </td>
+                      <td className="border border-slate-300 py-2.5 px-2 text-center text-indigo-700">
+                        {activeRaporStudent.rataRata}
+                      </td>
+                      <td className="border border-slate-300 py-2.5 px-2 text-center text-emerald-800">
+                        {raporOverallComparison.avgKelas}
+                      </td>
+                      <td className="border border-slate-300 py-2.5 px-2 text-center text-sky-800">
+                        {raporOverallComparison.avgTingkat}
+                      </td>
+                      <td colSpan={3} className="border border-slate-300 py-2.5 px-2.5 text-left">
+                        Tuntas {activeRaporStudent.jumlahTuntasMapel}/{subjects.length} Mapel (Total:{' '}
+                        {activeRaporStudent.totalNilai})
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
               {/* Grafik Capaian Belajar Murid vs Rata-Rata Kelas, Paralel Tingkat & KKTP pada Rapor Cetak */}
               <PrintSubjectComparisonChart
