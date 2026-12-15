@@ -122,6 +122,9 @@ const DEFAULT_SCHOOL_PROFILE = {
   logoSekolahUrl: '',
   kepalaSekolahNama: '',
   kepalaSekolahNip: '',
+  ttdKepalaSekolahUrl: '',
+  stempelSekolahUrl: '',
+  nomorSertifikatPrefix: '421.3/SERT-AHBM',
   tempatCetak: '',
   tanggalCetak: '',
   targetSekolah: 80,
@@ -402,7 +405,7 @@ function runFullAnalytics({ students, classes, subjects, kktpMap, targetSekolah 
     byTingkat[st.tingkat].push(st);
   });
 
-  // 2. Peringkat rata-rata semua mapel pada kelas dan tingkatan kelas
+  // 2. Peringkat rata-rata semua mapel pada kelas, tingkatan kelas, dan 1 sekolah
   const rankRataKelas = {};
   Object.entries(byKelas).forEach(([kls, list]) => {
     rankRataKelas[kls] = computeCompetitionRank(list, (s) => s.rataRata);
@@ -412,6 +415,8 @@ function runFullAnalytics({ students, classes, subjects, kktpMap, targetSekolah 
   Object.entries(byTingkat).forEach(([tkt, list]) => {
     rankRataTingkat[tkt] = computeCompetitionRank(list, (s) => s.rataRata);
   });
+
+  const rankRataSekolah = computeCompetitionRank(enriched, (s) => s.rataRata);
 
   // 3. Peringkat nilai tiap mata pelajaran pada kelas dan tingkatan kelas
   subjects.forEach((subj) => {
@@ -438,6 +443,8 @@ function runFullAnalytics({ students, classes, subjects, kktpMap, targetSekolah 
     totalSiswaKelas: byKelas[st.kelas]?.length || 0,
     peringkatRataTingkatan: rankRataTingkat[st.tingkat]?.get(st.nis) || '-',
     totalSiswaTingkatan: byTingkat[st.tingkat]?.length || 0,
+    peringkatRataSekolah: rankRataSekolah.get(st.nis) || '-',
+    totalSiswaSekolah: enriched.length || 0,
   }));
 
   // 4. Pengelolaan data tiap mata pelajaran & Capaian Kualitas Pembelajaran Guru (Klasikal 1 Sekolah & per Kelas)
@@ -973,6 +980,7 @@ export default function App() {
           subItems: [
             { id: 'legger', label: 'Import & Input Legger' },
             { id: 'rapor', label: 'Cetak Rapor Capaian' },
+            { id: 'sertifikat', label: 'Cetak Sertifikat Prestasi' },
           ],
         });
         outputItems.push(
@@ -1006,6 +1014,7 @@ export default function App() {
           subItems: [
             { id: 'legger', label: 'Import & Input Legger' },
             { id: 'rapor', label: 'Cetak Rapor Capaian' },
+            { id: 'sertifikat', label: 'Cetak Sertifikat Prestasi' },
           ],
         });
       } else if (authSession.role === 'guru') {
@@ -3542,6 +3551,22 @@ function AdministratorView({
     showToast('Identitas & kop sekolah berhasil disimpan.');
   };
 
+  const handleUploadAssetImage = (e, fieldName) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 900 * 1024) {
+      showToast('Ukuran gambar maksimal 900 KB agar sinkronisasi cepat.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setProfileForm((prev) => ({ ...prev, [fieldName]: String(reader.result || '') }));
+      showToast('Gambar berhasil dimuat. Klik Simpan untuk menyimpan perubahan.');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   // Handlers Tab 2 (Periode & Kategori Penilaian)
   const handleAddPeriod = () => {
     const ta = newPeriod.tahunAjaran.trim();
@@ -4263,6 +4288,90 @@ function AdministratorView({
                   }
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Prefix Nomor Sertifikat
+                </label>
+                <input
+                  type="text"
+                  placeholder="Contoh: 421.3/SERT-AHBM"
+                  value={profileForm.nomorSertifikatPrefix || ''}
+                  onChange={(e) =>
+                    setProfileForm({ ...profileForm, nomorSertifikatPrefix: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Upload Tanda Tangan Kepala Sekolah (PNG/JPG)
+                </label>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Pilih File TTD</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleUploadAssetImage(e, 'ttdKepalaSekolahUrl')}
+                      className="hidden"
+                    />
+                  </label>
+                  {profileForm.ttdKepalaSekolahUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProfileForm({ ...profileForm, ttdKepalaSekolahUrl: '' })
+                      }
+                      className="text-xs text-rose-600 font-bold hover:underline"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </div>
+                {profileForm.ttdKepalaSekolahUrl && (
+                  <img
+                    src={profileForm.ttdKepalaSekolahUrl}
+                    alt="Preview TTD"
+                    className="mt-2 h-12 object-contain border border-slate-200 rounded-lg p-1 bg-slate-50"
+                  />
+                )}
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Upload Stempel Sekolah (PNG Transparan)
+                </label>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Pilih File Stempel</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleUploadAssetImage(e, 'stempelSekolahUrl')}
+                      className="hidden"
+                    />
+                  </label>
+                  {profileForm.stempelSekolahUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProfileForm({ ...profileForm, stempelSekolahUrl: '' })
+                      }
+                      className="text-xs text-rose-600 font-bold hover:underline"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </div>
+                {profileForm.stempelSekolahUrl && (
+                  <img
+                    src={profileForm.stempelSekolahUrl}
+                    alt="Preview Stempel"
+                    className="mt-2 h-12 object-contain border border-slate-200 rounded-lg p-1 bg-slate-50"
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -6684,6 +6793,18 @@ function WaliKelasView({
           >
             2. Cetak Rapor Capaian
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('sertifikat')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold ${
+              activeSubTab === 'sertifikat'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100'
+            }`}
+          >
+            3. Cetak Sertifikat Prestasi
+          </button>
         </div>
       </div>
 
@@ -7276,6 +7397,581 @@ function WaliKelasView({
               Belum ada data murid untuk dicetak rapornya.
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 3: CETAK SERTIFIKAT APRESIASI HASIL BELAJAR (KELAS, ROMBEL/TINGKAT, SEKOLAH) */}
+      {activeSubTab === 'sertifikat' && (
+        <SertifikatPrestasiView
+          schoolProfile={schoolProfile}
+          activePeriod={activePeriod}
+          activeCategory={activeCategory}
+          classes={assignedClasses}
+          allClasses={classes}
+          subjects={subjects}
+          analytics={analytics}
+          defaultClass={selectedClass !== 'ALL' ? selectedClass : assignedClasses[0]?.namaKelas || 'ALL'}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// KOMPONEN BARCODE VERIFIKASI SVG & CETAK SERTIFIKAT APRESIASI HASIL BELAJAR
+// ============================================================================
+function VerificationBarcodeSvg({ codeText = 'SIM-AHBM-2026' }) {
+  const bars = useMemo(() => {
+    const clean = String(codeText || 'SIM-AHBM');
+    const widths = [];
+    for (let i = 0; i < clean.length; i++) {
+      const code = clean.charCodeAt(i);
+      widths.push((code % 3) + 1, ((code >> 2) % 2) + 1, ((code >> 4) % 3) + 1);
+    }
+    return widths.slice(0, 46);
+  }, [codeText]);
+
+  let cursorX = 4;
+  return (
+    <div className="inline-flex flex-col items-center">
+      <svg width="156" height="36" viewBox="0 0 156 36" className="block">
+        <rect x="0" y="0" width="156" height="36" fill="#ffffff" />
+        {bars.map((w, idx) => {
+          const x = cursorX;
+          cursorX += w + 1.5;
+          if (x > 150) return null;
+          return (
+            <rect
+              key={idx}
+              x={x}
+              y={3}
+              width={w}
+              height={28}
+              fill={idx % 2 === 0 ? '#0f172a' : '#334155'}
+            />
+          );
+        })}
+      </svg>
+      <span className="text-[8.5pt] font-mono font-bold tracking-wider text-slate-700 mt-0.5">
+        {codeText}
+      </span>
+    </div>
+  );
+}
+
+function SertifikatPrestasiView({
+  schoolProfile,
+  activePeriod,
+  activeCategory,
+  classes = [],
+  allClasses = [],
+  subjects = [],
+  analytics,
+  defaultClass = 'ALL',
+}) {
+  const [scope, setScope] = useState('KELAS'); // KELAS | TINGKAT | SEKOLAH
+  const [selectedClass, setSelectedClass] = useState(
+    defaultClass !== 'ALL' ? defaultClass : classes[0]?.namaKelas || 'ALL'
+  );
+  const [selectedTingkat, setSelectedTingkat] = useState('7');
+  const [rankLimit, setRankLimit] = useState('3'); // 3 | 5 | 10 | ALL | SINGLE
+  const [singleStudentNis, setSingleStudentNis] = useState('');
+  const [designStyle, setDesignStyle] = useState('AUTO'); // AUTO | EMERALD | ROYAL | GOLD
+
+  const availableTingkats = useMemo(() => {
+    const setTkt = new Set(allClasses.map((c) => String(c.tingkat)));
+    return setTkt.size > 0 ? Array.from(setTkt).sort() : ['7', '8', '9'];
+  }, [allClasses]);
+
+  const activeDesignTheme = useMemo(() => {
+    const resolved =
+      designStyle !== 'AUTO'
+        ? designStyle
+        : scope === 'KELAS'
+        ? 'EMERALD'
+        : scope === 'TINGKAT'
+        ? 'ROYAL'
+        : 'GOLD';
+
+    if (resolved === 'EMERALD') {
+      return {
+        id: 'EMERALD',
+        outerBorder: 'border-emerald-800',
+        innerBorder: 'border-emerald-500',
+        bgGradient: 'bg-gradient-to-br from-emerald-50/60 via-white to-teal-50/50',
+        badgeBg: 'bg-emerald-800 text-white',
+        accentText: 'text-emerald-900',
+        nameUnderline: 'border-emerald-700',
+        cardBg: 'bg-emerald-50/90 border-emerald-300',
+        scopeTitle: 'SERTIFIKAT PENGHARGAAN PRESTASI KELAS',
+      };
+    }
+    if (resolved === 'ROYAL') {
+      return {
+        id: 'ROYAL',
+        outerBorder: 'border-indigo-900',
+        innerBorder: 'border-sky-500',
+        bgGradient: 'bg-gradient-to-br from-indigo-50/60 via-white to-sky-50/60',
+        badgeBg: 'bg-indigo-900 text-white',
+        accentText: 'text-indigo-950',
+        nameUnderline: 'border-indigo-700',
+        cardBg: 'bg-indigo-50/90 border-indigo-300',
+        scopeTitle: 'SERTIFIKAT PENGHARGAAN PRESTASI PARALEL TINGKATAN',
+      };
+    }
+    return {
+      id: 'GOLD',
+      outerBorder: 'border-amber-800',
+      innerBorder: 'border-amber-500',
+      bgGradient: 'bg-gradient-to-br from-amber-50/70 via-white to-yellow-50/60',
+      badgeBg: 'bg-amber-800 text-amber-50',
+      accentText: 'text-amber-950',
+      nameUnderline: 'border-amber-700',
+      cardBg: 'bg-amber-50/95 border-amber-400',
+      scopeTitle: 'SERTIFIKAT PENGHARGAAN PRESTASI UTAMA SEKOLAH',
+    };
+  }, [designStyle, scope]);
+
+  const scopedStudents = useMemo(() => {
+    let list = [...analytics.students];
+    if (scope === 'KELAS') {
+      if (selectedClass !== 'ALL') {
+        list = list.filter((s) => s.kelas === selectedClass);
+      }
+      list.sort((a, b) => Number(a.peringkatRataKelas) - Number(b.peringkatRataKelas));
+    } else if (scope === 'TINGKAT') {
+      list = list.filter((s) => String(s.tingkat) === String(selectedTingkat));
+      list.sort((a, b) => Number(a.peringkatRataTingkatan) - Number(b.peringkatRataTingkatan));
+    } else {
+      list.sort((a, b) => Number(a.peringkatRataSekolah) - Number(b.peringkatRataSekolah));
+    }
+    return list;
+  }, [analytics.students, scope, selectedClass, selectedTingkat]);
+
+  const certificatesToRender = useMemo(() => {
+    if (rankLimit === 'SINGLE') {
+      const found = scopedStudents.find((s) => String(s.nis) === String(singleStudentNis));
+      return found ? [found] : scopedStudents.slice(0, 1);
+    }
+    if (rankLimit === 'ALL') return scopedStudents;
+    const maxRank = Number(rankLimit) || 3;
+    return scopedStudents.filter((st) => {
+      const r =
+        scope === 'KELAS'
+          ? Number(st.peringkatRataKelas)
+          : scope === 'TINGKAT'
+          ? Number(st.peringkatRataTingkatan)
+          : Number(st.peringkatRataSekolah);
+      return r >= 1 && r <= maxRank;
+    });
+  }, [scopedStudents, rankLimit, singleStudentNis, scope]);
+
+  const getPredikatApresiasi = (avg) => {
+    const num = Number(avg) || 0;
+    if (num >= 90) return 'Sangat Memuaskan (Cum Laude)';
+    if (num >= 83) return 'Sangat Baik';
+    if (num >= 75) return 'Baik';
+    return 'Cukup';
+  };
+
+  return (
+    <div className="space-y-6">
+      <style>{`
+        @media print {
+          @page { size: A4 landscape; margin: 8mm 10mm; }
+          .cert-page {
+            page-break-after: always;
+            break-after: page;
+            box-shadow: none !important;
+            margin: 0 !important;
+            width: 100% !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .cert-page:last-child {
+            page-break-after: auto;
+            break-after: auto;
+          }
+        }
+      `}</style>
+
+      {/* Panel Kontrol Filter Sertifikat */}
+      <div className="no-print bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold text-slate-900">
+              Cetak Sertifikat Apresiasi Hasil Belajar Murid
+            </h3>
+            <p className="text-xs text-slate-500">
+              Terbitkan sertifikat penghargaan resmi berdasarkan peringkat pada lingkup{' '}
+              <strong>Kelas</strong>, <strong>Tingkatan Paralel</strong>, atau{' '}
+              <strong>Satu Sekolah</strong> lengkap dengan Nomor Sertifikat, Barcode, TTD & Stempel.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            disabled={certificatesToRender.length === 0}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-extrabold shadow-xs cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Cetak {certificatesToRender.length} Sertifikat (A4 Landscape)</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-100">
+          {/* 1. Lingkup Peringkat */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              1. Lingkup Peringkat
+            </label>
+            <select
+              value={scope}
+              onChange={(e) => setScope(e.target.value)}
+              className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"
+            >
+              <option value="KELAS">Lingkup 1 Kelas / Rombel</option>
+              <option value="TINGKAT">Lingkup 1 Tingkatan Paralel</option>
+              <option value="SEKOLAH">Lingkup 1 Sekolah (Umum)</option>
+            </select>
+          </div>
+
+          {/* 2. Filter Kelas / Tingkat */}
+          {scope === 'KELAS' && (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                2. Pilih Kelas / Rombel
+              </label>
+              <select
+                value={selectedClass}
+                onChange={(e) => setSelectedClass(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"
+              >
+                {classes.length > 1 && <option value="ALL">Semua Kelas Ampuan</option>}
+                {classes.map((c) => (
+                  <option key={c.id} value={c.namaKelas}>
+                    Kelas {c.namaKelas}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {scope === 'TINGKAT' && (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                2. Pilih Tingkatan Kelas
+              </label>
+              <select
+                value={selectedTingkat}
+                onChange={(e) => setSelectedTingkat(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"
+              >
+                {availableTingkats.map((t) => (
+                  <option key={t} value={t}>
+                    Tingkat {t} (Paralel)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {scope === 'SEKOLAH' && (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                2. Cakupan Peserta
+              </label>
+              <div className="px-3 py-2 text-xs font-bold bg-amber-50 text-amber-900 border border-amber-200 rounded-xl">
+                Seluruh Murid ({analytics.students.length} Siswa)
+              </div>
+            </div>
+          )}
+
+          {/* 3. Batas Peringkat Apresiasi */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              3. Filter Peringkat / Murid
+            </label>
+            <select
+              value={rankLimit}
+              onChange={(e) => setRankLimit(e.target.value)}
+              className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"
+            >
+              <option value="3">Peringkat 1 – 3 Terbaik</option>
+              <option value="5">Peringkat 1 – 5 Terbaik</option>
+              <option value="10">Peringkat 1 – 10 Terbaik</option>
+              <option value="ALL">Semua Murid ({scopedStudents.length})</option>
+              <option value="SINGLE">Pilih 1 Murid Tertentu</option>
+            </select>
+          </div>
+
+          {/* 4. Pilih Murid jika SINGLE */}
+          {rankLimit === 'SINGLE' ? (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                4. Nama Murid
+              </label>
+              <select
+                value={singleStudentNis || scopedStudents[0]?.nis || ''}
+                onChange={(e) => setSingleStudentNis(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"
+              >
+                {scopedStudents.map((st) => (
+                  <option key={st.nis} value={st.nis}>
+                    {st.nama} ({st.kelas})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                4. Total Sertifikat Siap Cetak
+              </label>
+              <div className="px-3 py-2 text-xs font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-xl">
+                {certificatesToRender.length} Lembar Sertifikat
+              </div>
+            </div>
+          )}
+
+          {/* 5. Tema & Layout Sertifikat */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              5. Tema & Layout Sertifikat
+            </label>
+            <select
+              value={designStyle}
+              onChange={(e) => setDesignStyle(e.target.value)}
+              className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl"
+            >
+              <option value="AUTO">Otomatis Sesuai Jenjang</option>
+              <option value="EMERALD">Hijau Zamrud (Kelas)</option>
+              <option value="ROYAL">Biru Royal (Paralel Tingkat)</option>
+              <option value="GOLD">Emas Prestige (Sekolah)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Preview & Lembaran Cetak Sertifikat */}
+      {certificatesToRender.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-500">
+          Belum ada data nilai murid untuk diterbitkan sertifikat pada filter yang dipilih.
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {certificatesToRender.map((st, idx) => {
+            const rankNum =
+              scope === 'KELAS'
+                ? st.peringkatRataKelas
+                : scope === 'TINGKAT'
+                ? st.peringkatRataTingkatan
+                : st.peringkatRataSekolah;
+
+            const totalScopeCount =
+              scope === 'KELAS'
+                ? st.totalSiswaKelas
+                : scope === 'TINGKAT'
+                ? st.totalSiswaTingkatan
+                : st.totalSiswaSekolah;
+
+            const scopeDescription =
+              scope === 'KELAS'
+                ? `Lingkup Kelas ${st.kelas}`
+                : scope === 'TINGKAT'
+                ? `Lingkup Paralel Tingkat ${st.tingkat}`
+                : 'Lingkup Satu Sekolah';
+
+            const certNumber = `${
+              schoolProfile.nomorSertifikatPrefix || '421.3/SERT-AHBM'
+            }/${activeCategory?.kode || 'NILAI'}/${String(idx + 1).padStart(3, '0')}/${st.nis}`;
+
+            const barcodeCode = `${st.nis}-${activeCategory?.kode || 'AHBM'}-R${rankNum}`;
+
+            return (
+              <div
+                key={`${st.nis}-${scope}`}
+                className={`cert-page ${activeDesignTheme.bgGradient} rounded-2xl border-4 ${activeDesignTheme.outerBorder} p-2.5 shadow-md`}
+              >
+                <div
+                  className={`border-2 ${activeDesignTheme.innerBorder} rounded-xl px-6 py-5 sm:px-10 sm:py-7 flex flex-col justify-between min-h-[540px] relative`}
+                >
+                  {/* Header Kop Sekolah */}
+                  <div className="flex items-center justify-between gap-4 border-b-2 border-slate-800 pb-3">
+                    <div className="w-16 h-16 flex items-center justify-center shrink-0">
+                      {schoolProfile.logoPemdaUrl ? (
+                        <img
+                          src={schoolProfile.logoPemdaUrl}
+                          alt="Logo Pemda"
+                          className="max-h-16 w-auto object-contain"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-full border border-dashed border-slate-400 flex items-center justify-center text-[9px] text-slate-400 text-center">
+                          Logo Pemda
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="text-center flex-1">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                        {schoolProfile.namaPemda || 'PEMERINTAH KABUPATEN / KOTA'}
+                      </p>
+                      <p className="text-xs font-extrabold uppercase text-slate-800">
+                        {schoolProfile.namaDinas || 'DINAS PENDIDIKAN'}
+                      </p>
+                      <h4 className="text-lg sm:text-xl font-black uppercase text-slate-950 tracking-tight">
+                        {schoolProfile.namaSekolah || 'NAMA SEKOLAH'}
+                      </h4>
+                      <p className="text-[10px] text-slate-600">
+                        NPSN: {schoolProfile.npsn || '-'} • Telp: {schoolProfile.noTelp || '-'} •
+                        Email: {schoolProfile.email || '-'}
+                      </p>
+                    </div>
+
+                    <div className="w-16 h-16 flex items-center justify-center shrink-0">
+                      {schoolProfile.logoSekolahUrl ? (
+                        <img
+                          src={schoolProfile.logoSekolahUrl}
+                          alt="Logo Sekolah"
+                          className="max-h-16 w-auto object-contain"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-full border border-dashed border-slate-400 flex items-center justify-center text-[9px] text-slate-400 text-center">
+                          Logo Sekolah
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Judul Sertifikat & Nomor */}
+                  <div className="text-center my-4 space-y-1">
+                    <span
+                      className={`inline-block px-4 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest ${activeDesignTheme.badgeBg}`}
+                    >
+                      {activeDesignTheme.scopeTitle}
+                    </span>
+                    <h2
+                      className={`text-2xl sm:text-3xl font-black tracking-wide uppercase ${activeDesignTheme.accentText}`}
+                    >
+                      SERTIFIKAT HASIL BELAJAR
+                    </h2>
+                    <p className="text-xs font-mono font-bold text-slate-700">
+                      Nomor: {certNumber}
+                    </p>
+                  </div>
+
+                  {/* Isi Penghargaan */}
+                  <div className="text-center space-y-3 my-2">
+                    <p className="text-xs sm:text-sm text-slate-700">
+                      Diberikan sebagai bentuk apresiasi atas ketekunan dan capaian proses belajar
+                      kepada:
+                    </p>
+
+                    <div className="inline-block px-8 pb-1 border-b-2 border-dashed border-slate-400">
+                      <p
+                        className={`text-xl sm:text-2xl font-black uppercase tracking-wide ${activeDesignTheme.accentText}`}
+                      >
+                        {st.nama}
+                      </p>
+                    </div>
+
+                    <p className="text-xs font-semibold text-slate-700">
+                      NIS: <span className="font-mono font-bold">{st.nis}</span> • NISN:{' '}
+                      <span className="font-mono font-bold">{st.nisn || '-'}</span> • Kelas:{' '}
+                      <span className="font-bold">{st.kelas}</span> (Tingkat {st.tingkat})
+                    </p>
+
+                    <p className="text-xs sm:text-sm text-slate-800 max-w-2xl mx-auto leading-relaxed">
+                      Atas keberhasilannya meraih capaian akademik pada evaluasi{' '}
+                      <strong>{activeCategory?.nama}</strong> Tahun Pelajaran{' '}
+                      <strong>{activePeriod.tahunAjaran}</strong> Semester{' '}
+                      <strong>{activePeriod.semester}</strong> dengan rincian capaian sebagai
+                      berikut:
+                    </p>
+
+                    {/* Kotak Metrik Capaian Sesuai Layout Lingkup */}
+                    <div className="grid grid-cols-3 gap-3 max-w-2xl mx-auto pt-1">
+                      <div className={`p-3 rounded-xl border ${activeDesignTheme.cardBg}`}>
+                        <p className="text-[10px] font-bold uppercase text-slate-600">
+                          Peringkat ({scopeDescription})
+                        </p>
+                        <p className={`text-xl font-black mt-0.5 ${activeDesignTheme.accentText}`}>
+                          Peringkat #{rankNum}
+                        </p>
+                        <p className="text-[10px] text-slate-600">
+                          dari {totalScopeCount} Peserta Didik
+                        </p>
+                      </div>
+
+                      <div className={`p-3 rounded-xl border ${activeDesignTheme.cardBg}`}>
+                        <p className="text-[10px] font-bold uppercase text-slate-600">
+                          Rata-Rata Nilai
+                        </p>
+                        <p className={`text-xl font-black mt-0.5 ${activeDesignTheme.accentText}`}>
+                          {st.rataRata}
+                        </p>
+                        <p className="text-[10px] text-slate-600">
+                          Tuntas {st.jumlahTuntasMapel}/{subjects.length} Mapel
+                        </p>
+                      </div>
+
+                      <div className={`p-3 rounded-xl border ${activeDesignTheme.cardBg}`}>
+                        <p className="text-[10px] font-bold uppercase text-slate-600">
+                          Predikat Apresiasi
+                        </p>
+                        <p className={`text-sm font-black mt-1.5 ${activeDesignTheme.accentText}`}>
+                          {getPredikatApresiasi(st.rataRata)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Footer: Barcode Verifikasi (Kiri) & Pengesahan Kepala Sekolah + Stempel (Kanan) */}
+                  <div className="flex items-end justify-between gap-6 pt-5 mt-3 border-t border-slate-200">
+                    <div className="text-left space-y-1">
+                      <VerificationBarcodeSvg codeText={barcodeCode} />
+                      <p className="text-[9.5px] text-slate-500">
+                        Dokumen sah diterbitkan oleh SIM-AHBM{' '}
+                        {schoolProfile.namaSekolah || 'Sekolah'}
+                      </p>
+                    </div>
+
+                    <div className="text-center text-xs text-slate-900 relative min-w-[240px]">
+                      <p>
+                        {schoolProfile.tempatCetak || 'Tempat Cetak'},{' '}
+                        {schoolProfile.tanggalCetak || 'Tanggal Cetak'}
+                      </p>
+                      <p className="font-bold">Kepala Sekolah,</p>
+
+                      {/* Area Tanda Tangan & Stempel Tumpang Tindih */}
+                      <div className="relative h-20 flex items-center justify-center my-1">
+                        {schoolProfile.stempelSekolahUrl && (
+                          <img
+                            src={schoolProfile.stempelSekolahUrl}
+                            alt="Stempel Sekolah"
+                            className="h-20 w-auto object-contain opacity-85 -ml-16 pointer-events-none select-none"
+                          />
+                        )}
+                        {schoolProfile.ttdKepalaSekolahUrl && (
+                          <img
+                            src={schoolProfile.ttdKepalaSekolahUrl}
+                            alt="Tanda Tangan Kepala Sekolah"
+                            className="h-16 w-auto object-contain relative z-10"
+                          />
+                        )}
+                      </div>
+
+                      <p className="font-extrabold underline">
+                        {schoolProfile.kepalaSekolahNama ||
+                          '...........................................'}
+                      </p>
+                      <p>NIP. {schoolProfile.kepalaSekolahNip || '-'}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
