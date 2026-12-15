@@ -2208,24 +2208,39 @@ function PrintSubjectComparisonChart({
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
         <p className="text-[9.5pt] font-extrabold uppercase text-slate-900">{title}</p>
         <div className="flex flex-wrap items-center gap-3 text-[8pt] font-semibold text-slate-700">
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block w-2.5 h-2.5 bg-indigo-700" /> {primaryLabel} (Tuntas)
+          <span className="inline-flex items-center gap-1.5">
+            <svg width="11" height="11" viewBox="0 0 11 11" className="shrink-0">
+              <rect width="11" height="11" rx="2" fill="#3730a3" />
+            </svg>
+            {primaryLabel} (Tuntas)
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block w-2.5 h-2.5 bg-rose-600" /> Di Bawah KKTP
+          <span className="inline-flex items-center gap-1.5">
+            <svg width="11" height="11" viewBox="0 0 11 11" className="shrink-0">
+              <rect width="11" height="11" rx="2" fill="#e11d48" />
+            </svg>
+            Di Bawah KKTP
           </span>
           {hasBenchmark && (
             <>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2.5 h-2.5 bg-emerald-600" /> Rata-Rata Kelas
+              <span className="inline-flex items-center gap-1.5">
+                <svg width="11" height="11" viewBox="0 0 11 11" className="shrink-0">
+                  <rect width="11" height="11" rx="2" fill="#059669" />
+                </svg>
+                Rata-Rata Kelas
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2.5 h-2.5 bg-sky-500" /> Rata-Rata Paralel
+              <span className="inline-flex items-center gap-1.5">
+                <svg width="11" height="11" viewBox="0 0 11 11" className="shrink-0">
+                  <rect width="11" height="11" rx="2" fill="#0284c7" />
+                </svg>
+                Rata-Rata Paralel
               </span>
             </>
           )}
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block w-3.5 border-t-2 border-dashed border-amber-600" /> Batas KKTP
+          <span className="inline-flex items-center gap-1.5">
+            <svg width="16" height="6" viewBox="0 0 16 6" className="shrink-0">
+              <line x1="0" y1="3" x2="16" y2="3" stroke="#d97706" strokeWidth="2.2" strokeDasharray="3 2" />
+            </svg>
+            Batas KKTP
           </span>
         </div>
       </div>
@@ -2425,10 +2440,9 @@ function PrintDistributionBar({ segments = [], title = 'DIAGRAM DISTRIBUSI CAPAI
           const pct = ((seg.count / total) * 100).toFixed(1);
           return (
             <div key={seg.label} className="flex items-center gap-1.5">
-              <span
-                style={{ backgroundColor: seg.color }}
-                className="inline-block w-3 h-3 shrink-0 border border-slate-700"
-              />
+              <svg width="12" height="12" viewBox="0 0 12 12" className="shrink-0">
+                <rect width="12" height="12" rx="2" fill={seg.color} stroke="#334155" strokeWidth="1" />
+              </svg>
               <span className="font-semibold text-slate-800">
                 {seg.label}: <strong>{seg.count}</strong> ({pct}%)
               </span>
